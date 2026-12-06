@@ -1441,7 +1441,7 @@ export const EN_DESCRIPTIONS = {
   pm_unlink_data: 'Remove a data link between a PM issue and workspace data.',
   pm_list_data_links: 'List data links of a PM issue (linked tables, documents, reports).',
   pm_toggle_checklist: 'Toggle a checklist item on a PM issue by item id. Omit done to flip the current state. Item ids come from the issue checklist field; positions are not addressable.',
-  pm_bulk_update: 'Update multiple PM issues at once (e.g. set status/priority/assignee for a batch). fields.assignee_id: numeric user ID, or a member name / @username / email (resolved against workspace membership; ambiguous or unknown name returns an error listing candidates — call pm_list_members to disambiguate). "null" clears the assignee.',
+  pm_bulk_update: 'Update multiple PM issues at once (e.g. set status/priority/assignee for a batch). fields.assignee_id: numeric user ID, or a member name / @username / email (resolved against workspace membership; ambiguous or unknown name returns an error listing candidates — call pm_list_members to disambiguate). "null" clears the assignee. Changing the assignee of an issue that already has one requires fields.takeover_reason (free text, issue history).',
   pm_bulk_delete: 'Soft-delete multiple PM issues (move to trash).',
   pm_list_comments: 'List comments of a PM issue.',
   pm_update_comment: 'Edit a PM issue comment (author only).',
