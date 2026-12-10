@@ -1604,7 +1604,9 @@ async function dispatchTool(request) {
     // PM-948: built-ins тоже в каталоге; для ветки unknown они считаются
     // активными (всегда перехватываются раньше и до сюда не доходят точными именами).
     const catalog = buildSuggestionCatalog(allTools);
-    const text = buildNotActiveText(name, catalog, [...activeTools, ...BUILT_IN_NAMES]);
+    // activeTools — Map: без .keys() в список уходят пары [имя, описание], и ни один
+    // активный тул не узнаётся активным (tests/not-active-similar.test.js).
+    const text = buildNotActiveText(name, catalog, [...activeTools.keys(), ...BUILT_IN_NAMES]);
     return { content: [{ type: 'text', text }], isError: true };
   }
 
