@@ -1443,7 +1443,7 @@ export const EN_DESCRIPTIONS = {
   pm_toggle_checklist: 'Toggle a checklist item on a PM issue by item id. Omit done to flip the current state. Item ids come from the issue checklist field; positions are not addressable.',
   pm_bulk_update: 'Update multiple PM issues at once (e.g. set status/priority/assignee for a batch). fields.assignee_id: numeric user ID, or a member name / @username / email (resolved against workspace membership; ambiguous or unknown name returns an error listing candidates — call pm_list_members to disambiguate). "null" clears the assignee. Changing the assignee of an issue that already has one requires fields.takeover_reason (free text, issue history).',
   pm_bulk_delete: 'Soft-delete multiple PM issues (move to trash).',
-  pm_list_comments: 'List comments of a PM issue.',
+  pm_list_comments: 'List comments of a PM issue, paged: limit (default 50, max 200), offset (0-based), order asc|desc by id. Response carries items + total + has_more; page forward with offset += limit while has_more is true.',
   pm_update_comment: 'Edit a PM issue comment (author only).',
   pm_delete_comment: 'Delete a PM issue comment (author only).',
   pm_watch_issue: 'Subscribe to notifications for a PM issue.',
