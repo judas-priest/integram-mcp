@@ -15,7 +15,9 @@
  * Контракт усечённого ответа (валидный JSON):
  *   _truncated: true        — это часть, не полный ответ;
  *   _compacted              — человекочитаемо: «Показано K из N», «X КБ из Y КБ»;
- *   _howToContinue          — как дочитать, с настоящими именами аргументов;
+ *   _howToContinue          — как дочитать, с настоящими именами аргументов:
+ *                             offset называется, только если он есть в схеме
+ *                             инструмента (третий довод compactToolResult);
  *   _tool, _originalSize    — кто и сколько отдавал;
  *   total/offset/has_more/nextOffset/nextCursor — вынесены наверх ДО усечения,
  *                             иначе тонут в обрезанном хвосте JSON.
@@ -34,6 +36,33 @@ const CARDINALITY_RE = /^(pivot|aggregate|group)_/;
 const PROMOTED_FIELDS = ['total', 'offset', 'limit', 'has_more', 'nextOffset', 'nextCursor'];
 
 const fmtKb = (n) => `${Math.max(1, Math.round(n / 1024))} КБ`;
+
+// Чем инструмент листает — по его схеме. Описания нет — прежнее поведение
+// (offset считается доступным): вызывающий не сказал, что его нет.
+function pagingOf(toolDef) {
+  if (!toolDef) return { offset: true, pagers: [], sizes: [] };
+  const props = toolDef.parameters?.properties || {};
+  const has = (k) => Object.prototype.hasOwnProperty.call(props, k);
+  return {
+    offset: has('offset'),
+    pagers: ['page', 'cursor'].filter(has),
+    sizes: ['limit', 'page_size', 'pageSize'].filter(has),
+  };
+}
+
+// Случай 07.12.2026: pm_list_comments (в схеме один issue_id) получал «повтори
+// с offset=13», и сессия по кругу читала те же 13 записей. Голый limit —
+// не листание: остаток им не достать.
+function noOffsetHint(toolName, paging) {
+  const head = `Параметра offset у ${toolName} нет — повтор с offset не поможет.`;
+  if (paging.pagers.length) {
+    const size = paging.sizes.length
+      ? ` — уменьши размер страницы (${paging.sizes.join(', ')}), чтобы она влезла целиком`
+      : '';
+    return `${head} Листание у инструмента: ${paging.pagers.join(', ')}${size}.`;
+  }
+  return `${head} Листания нет — сузь выборку параметрами инструмента или прочитай нужное другим инструментом.`;
+}
 
 // Частичный кусок режется ПОСЛЕ эскейпинга, а не фиксированной арифметикой:
 // 58 000 кавычек при JSON.stringify превращаются в ~116 000 символов
@@ -60,7 +89,7 @@ function envelope(toolName, fields, originalSize) {
   };
 }
 
-function howToContinue(toolName, result, keptCount = null) {
+function howToContinue(toolName, result, keptCount = null, paging = pagingOf(null)) {
   if (CARDINALITY_RE.test(toolName)) {
     return 'Число групп/значений превышает лимит вывода. Сузь запрос фильтром — повторение с offset или большим limit не поможет.';
   }
@@ -68,6 +97,10 @@ function howToContinue(toolName, result, keptCount = null) {
     // Ни один item не влез целиком — offset вести в пустоту, честный совет — сузить.
     return 'Записи слишком велики для лимита вывода. Сузь выборку фильтром или запроси меньше полей.';
   }
+  const wouldSayOffset = typeof result?.nextOffset === 'number'
+    || (result?.truncated === true && typeof result?.path === 'string')
+    || (Array.isArray(result?.items) && result.items.length > 0);
+  if (wouldSayOffset && !paging.offset) return noOffsetHint(toolName, paging);
   if (typeof result?.nextOffset === 'number') {
     return `Текст обрезан. Вызови ${toolName} снова с offset=${result.nextOffset} — продолжение с этого места.`;
   }
@@ -84,10 +117,11 @@ function howToContinue(toolName, result, keptCount = null) {
   return `Ответ обрезан по размеру. Повтори ${toolName} с более узким фильтром или поиском: много адресных запросов лучше одного широкого.`;
 }
 
-export function compactToolResult(toolName, result) {
+export function compactToolResult(toolName, result, toolDef = null) {
   // toolName приходит невалидированным из JSON-RPC — зажимаем до любого
   // использования (входит в _tool и в тексты _howToContinue).
   toolName = String(toolName ?? '').slice(0, 120);
+  const paging = pagingOf(toolDef);
   // Строковые ответы: маленькие — как есть, большие — partial-конверт.
   if (typeof result === 'string') {
     if (result.length <= OUTPUT_MAX_CHARS) return result;
@@ -130,7 +164,9 @@ export function compactToolResult(toolName, result) {
         ...meta,
         [textKey]: s,
         _howToContinue: textKey === 'extractedText'
-          ? `Текст обрезан. Вызови ${toolName} снова с offset=${(Number(result.offset) || 0) + s.length} — продолжение с этого места.`
+          ? (paging.offset
+            ? `Текст обрезан. Вызови ${toolName} снова с offset=${(Number(result.offset) || 0) + s.length} — продолжение с этого места.`
+            : noOffsetHint(toolName, paging))
           : `Содержимое обрезано (${fmtKb(s.length)} из ${fmtKb(fullText.length)}). Загружай файл по частям меньшего размера.`,
       }, raw.length));
       let out = build(shown);
@@ -155,7 +191,9 @@ export function compactToolResult(toolName, result) {
       _compacted: `Файл обрезан: показано ${fmtKb(s.length)} из ${fmtKb(result.content.length)}.`,
       ...meta,
       content: s,
-      _howToContinue: `Файл обрезан. Вызови read_blob снова с offset=${(Number(result.offset) || 0) + s.length} — продолжение с этого места.`,
+      _howToContinue: paging.offset
+        ? `Файл обрезан. Вызови read_blob снова с offset=${(Number(result.offset) || 0) + s.length} — продолжение с этого места.`
+        : noOffsetHint(toolName, paging),
     }, raw.length));
     let blobOut = build(shown);
     while (blobOut.length > OUTPUT_MAX_CHARS && shown.length > 500) {
@@ -183,7 +221,7 @@ export function compactToolResult(toolName, result) {
       ...promoted,
       ...rest,
       items: kept,
-      _howToContinue: howToContinue(toolName, result, kept.length),
+      _howToContinue: howToContinue(toolName, result, kept.length, paging),
     };
   }
 
@@ -193,7 +231,7 @@ export function compactToolResult(toolName, result) {
       _compacted: `Показана часть: ${fmtKb(partial.length)} из ${fmtKb(raw.length)}. Это НЕ полный ответ.`,
       ...promoted,
       partial,
-      _howToContinue: howToContinue(toolName, result),
+      _howToContinue: howToContinue(toolName, result, null, paging),
     };
   }
 
@@ -207,7 +245,7 @@ export function compactToolResult(toolName, result) {
       _compacted: `Показана часть: ${fmtKb(partial.length)} из ${fmtKb(raw.length)}. Это НЕ полный ответ.`,
       ...promoted,
       partial,
-      _howToContinue: howToContinue(toolName, result),
+      _howToContinue: howToContinue(toolName, result, null, paging),
     }, raw.length));
   }
   return out;

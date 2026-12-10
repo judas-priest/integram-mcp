@@ -1662,7 +1662,7 @@ async function dispatchTool(request) {
           return toolErrorResult(resumeErr);
         }
         return {
-          content: [{ type: 'text', text: compactToolResult(name, resumeData.data) }],
+          content: [{ type: 'text', text: compactToolResult(name, resumeData.data, activeTools.get(name)) }],
         };
       } catch (e) {
         log(`Elicitation not supported by client or failed: ${e.message}`);
@@ -1684,7 +1684,7 @@ async function dispatchTool(request) {
     }
 
     return {
-      content: [{ type: 'text', text: compactToolResult(name, result) }],
+      content: [{ type: 'text', text: compactToolResult(name, result, activeTools.get(name)) }],
     };
   } catch (err) {
     return toolErrorResult(err);
