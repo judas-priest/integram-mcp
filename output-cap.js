@@ -16,8 +16,9 @@
  *   _truncated: true        — это часть, не полный ответ;
  *   _compacted              — человекочитаемо: «Показано K из N», «X КБ из Y КБ»;
  *   _howToContinue          — как дочитать, с настоящими именами аргументов:
- *                             offset называется, только если он есть в схеме
- *                             инструмента (третий довод compactToolResult);
+ *                             offset и прочее листание называются, только если
+ *                             они есть в схеме инструмента (третий довод
+ *                             compactToolResult);
  *   _tool, _originalSize    — кто и сколько отдавал;
  *   total/offset/has_more/nextOffset/nextCursor — вынесены наверх ДО усечения,
  *                             иначе тонут в обрезанном хвосте JSON.
@@ -39,15 +40,27 @@ const fmtKb = (n) => `${Math.max(1, Math.round(n / 1024))} КБ`;
 
 // Чем инструмент листает — по его схеме. Описания нет — прежнее поведение
 // (offset считается доступным): вызывающий не сказал, что его нет.
+// Словари сверены сплошным перебором схем GET /ai/tools (808 инструментов,
+// 10.12.2026): листают offset, page, cursor и skip (list_graph_nodes); размер
+// страницы — limit, page_size, pageSize и maxChars (read_file, docs_read).
+// fromId/toId у mk_diff_snapshots — выбор двух снимков, а не листание.
 function pagingOf(toolDef) {
-  if (!toolDef) return { offset: true, pagers: [], sizes: [] };
+  if (!toolDef) return { known: false, offset: true, pagers: [], sizes: [] };
   const props = toolDef.parameters?.properties || {};
   const has = (k) => Object.prototype.hasOwnProperty.call(props, k);
   return {
+    known: true,
     offset: has('offset'),
-    pagers: ['page', 'cursor'].filter(has),
-    sizes: ['limit', 'page_size', 'pageSize'].filter(has),
+    pagers: ['page', 'cursor', 'skip'].filter(has),
+    sizes: ['limit', 'page_size', 'pageSize', 'maxChars'].filter(has),
   };
+}
+
+function pagingSentence(names, sizes) {
+  const size = sizes.length
+    ? ` — уменьши размер страницы (${sizes.join(', ')}), чтобы она влезла целиком`
+    : '';
+  return `Листание у инструмента: ${names.join(', ')}${size}.`;
 }
 
 // Случай 07.12.2026: pm_list_comments (в схеме один issue_id) получал «повтори
@@ -55,12 +68,7 @@ function pagingOf(toolDef) {
 // не листание: остаток им не достать.
 function noOffsetHint(toolName, paging) {
   const head = `Параметра offset у ${toolName} нет — повтор с offset не поможет.`;
-  if (paging.pagers.length) {
-    const size = paging.sizes.length
-      ? ` — уменьши размер страницы (${paging.sizes.join(', ')}), чтобы она влезла целиком`
-      : '';
-    return `${head} Листание у инструмента: ${paging.pagers.join(', ')}${size}.`;
-  }
+  if (paging.pagers.length) return `${head} ${pagingSentence(paging.pagers, paging.sizes)}`;
   return `${head} Листания нет — сузь выборку параметрами инструмента или прочитай нужное другим инструментом.`;
 }
 
@@ -114,6 +122,11 @@ function howToContinue(toolName, result, keptCount = null, paging = pagingOf(nul
     const next = (Number(result.offset) || 0) + (keptCount ?? result.items.length);
     return `Повтори ${toolName} с offset=${next} — следующая страница. Вместо большого limit сужай выборку фильтрами/поиском: много адресных запросов лучше одного широкого.`;
   }
+  // Ответ без items (массив под своим ключом — nodes, files — или текст):
+  // листание называется по схеме, если оно в ней есть. Ревью #485:
+  // list_graph_nodes листает skip, а совет был про фильтр и поиск, которых у него нет.
+  const pagers = [...(paging.known && paging.offset ? ['offset'] : []), ...paging.pagers];
+  if (pagers.length) return `Ответ обрезан по размеру. ${pagingSentence(pagers, paging.sizes)}`;
   return `Ответ обрезан по размеру. Повтори ${toolName} с более узким фильтром или поиском: много адресных запросов лучше одного широкого.`;
 }
 
