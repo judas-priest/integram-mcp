@@ -920,6 +920,7 @@ export const EN_DESCRIPTIONS = {
   append_block: 'Append a text block to the end of a document. format:"delta" — text is a ready Quill delta {"ops":[…]}; without it, markdown autodetect/plain text. Returns: { type:"block", docId, message }.',
   update_block: 'Update the content of a document block. format:"delta" — text is a ready Quill delta {"ops":[…]}; without it, plain text. Returns: { id, type:"block", docId, message }.',
   delete_block: 'Delete a block from a document (requires confirmation). Returns: { message }.',
+  document_comment: 'Add a comment thread to a document block (op:"add" — needs blockId from get_document_blocks and body) or resolve an existing thread (op:"resolve" — needs commentId). Returns: { op, docId, commentId, status, message }.',
   delete_document: 'Delete a document (moves to trash, requires HITL confirmation). Returns: { message }.',
   get_doc_settings: 'Get document settings (access, visibility, permissions). Returns: { settings }.',
   update_doc_settings: 'Update document settings. Returns: { settings, message }.',
